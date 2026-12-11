@@ -39,6 +39,9 @@
   (method c-string) parameters reply-type (flags unsigned-int) (timeout int)
   cancellable callback data)
 (foreign-pointer-routine g-dbus-connection-call-finish system-area-pointer connection result error)
+(foreign-pointer-routine g-dbus-error-quark unsigned-int)
+(foreign-pointer-routine g-error-matches int error (domain unsigned-int) (code int))
+(foreign-pointer-routine g-error-free void error)
 (foreign-pointer-routine g-variant-type-new system-area-pointer (type c-string))
 (foreign-pointer-routine g-variant-type-free void type)
 (foreign-pointer-routine g-variant-get-child-value system-area-pointer value (index unsigned-long))
@@ -121,21 +124,33 @@
 (defun report-tray-error (condition)
   (format *error-output* "~&nucleotide-tray: ~A~%" condition))
 
+(defun dbus-unknown-method-p (failure)
+  ;; G_DBUS_ERROR_UNKNOWN_METHOD
+  (not (zerop (g-error-matches failure (g-dbus-error-quark) 19))))
+
 (define-alien-callable dbus-reply void
     ((connection system-area-pointer) (result system-area-pointer) (data system-area-pointer))
   (let* ((id (sb-sys:sap-int data))
-         (function (gethash id *pending-calls*)))
+         (handler (gethash id *pending-calls*)))
     (remhash id *pending-calls*)
     (handler-case
-        (with-variant (reply (g-dbus-connection-call-finish connection result (null-pointer)))
-          (when function
-            (funcall function reply)))
+        (if (consp handler)
+            (with-alien ((failure system-area-pointer (null-pointer)))
+              (unwind-protect
+                   (with-variant (reply (g-dbus-connection-call-finish connection result
+                                                                       (alien-sap (addr failure))))
+                     (if (pointer-null-p failure)
+                         (when (car handler) (funcall (car handler) reply))
+                         (funcall (cdr handler) failure)))
+                (unless (pointer-null-p failure) (g-error-free failure))))
+            (with-variant (reply (g-dbus-connection-call-finish connection result (null-pointer)))
+              (when handler (funcall handler reply))))
       (error (condition) (report-tray-error condition)))))
 
-(defun dbus-call (destination path interface method parameters &optional function)
-  (if function
+(defun dbus-call (destination path interface method parameters &optional function on-error)
+  (if (or function on-error)
       (let ((id (incf *call-count*)))
-        (setf (gethash id *pending-calls*) function)
+        (setf (gethash id *pending-calls*) (if on-error (cons function on-error) function))
         (g-dbus-connection-call *session-bus* destination path interface method parameters
                                 (null-pointer) 0 +dbus-timeout-ms+ (null-pointer)
                                 (callback 'dbus-reply) (sb-sys:int-sap id)))
