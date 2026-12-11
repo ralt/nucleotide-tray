@@ -235,7 +235,7 @@
            (weekday (nth-value 6 (decode-universal-time first 0)))
            (cell (/ width 7))
            (day-size (min 16 (floor cell 5/4)))
-           (highlight-radius (min 12 (floor cell 2))))
+           (highlight-radius (min 14 (floor cell 2))))
       (native-text (format nil "~A ~D" (aref names (1- show-month)) show-year)
                    (+ x 26) (+ y 16) :size 15 :bold t :width (- width 50))
       (native-text "‹" (+ x 5) (+ y 16) :bold t)
