@@ -4,8 +4,7 @@
 <p align="center"><a href="#get-started">Get started</a> · <a href="#make-it-yours">Make it yours</a></p>
 
 Give a monitor a useful background. Open your app menus, check system activity,
-or search running processes with a click. Ordinary windows can cover the
-dashboard, and it’s there whenever you uncover it.
+or sort running processes with a click.
 
 ![A dark Wayland desktop with a system tray, live readings, a process table, and world clocks](docs/dashboard.png)
 
@@ -13,15 +12,25 @@ dashboard, and it’s there whenever you uncover it.
 
 - **Your usual tray apps.** Reach Wi-Fi, Bluetooth, and software updates from
   their tray icons. Right-click for app menus.
-- **See what your system is doing.** CPU, memory, network traffic, and disk
-  activity sit above a searchable, sortable process table.
+- **See what your system is doing.** CPU and memory readings sit alongside
+  network and disk activity graphs, above a sortable process table.
 - **Part of your Lisp desktop.** The dashboard runs inside [Nucleotide] and
   draws directly on a Wayland background layer.
+
+## Why a desktop layer?
+
+I usually keep one monitor clear so the tray, clocks, and system activity are
+always a glance away. When I move a window there, it’s usually temporary. I want
+that window to have the whole monitor, including the strip a status bar would
+reserve. The dashboard lives on the background layer, so it’s already there
+when I need it and comes back into view as soon as I move or close the window.
+It stays out of Nucleotide’s window layout and leaves the full workspace
+available.
 
 ## Get started
 
 You’ll need Nucleotide on Linux with River’s layer-shell support, Cairo, GLib,
-GdkPixbuf, and xkbcommon. Make the `wayflan-client`, `cl-cairo2`, and
+and GdkPixbuf. Make the `wayflan-client`, `cl-cairo2`, and
 `cl-glib` systems available to ASDF.
 
 Place or link a checkout as `nucleotide-tray/` alongside your Nucleotide init
@@ -39,16 +48,19 @@ running, click the dashboard directly on the desktop to use it.
 
 Set these variables after loading the module. The output can be a Wayland
 output name or monitor model. `nil` uses the first available output. Each
-world clock has a label and an IANA time-zone name.
+world clock has a label and an IANA time-zone name. The refresh delay controls
+how often activity is sampled and takes a positive whole number of seconds.
+It defaults to 10 seconds.
 
 ```common-lisp
 (setf nucleotide-tray:*background-output* "eDP-1"
+      nucleotide-tray:*refresh-delay* 5
       nucleotide-tray:*world-clocks* '(("Paris" "Europe/Paris")
                                       ("Tokyo" "Asia/Tokyo")))
 ```
 
 Set `nucleotide-tray:*world-clocks*` to `nil` to hide the list. You can
-change both settings from Nucleotide’s Sly REPL. To profile the renderer,
+change these settings from Nucleotide’s Sly REPL. To profile the renderer,
 select the `nucleotide-tray Wayland` Lisp thread with `sb-sprof`.
 
 ## License

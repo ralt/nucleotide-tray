@@ -10,12 +10,11 @@
 (defstruct native-buffer proxy data bytes width height busy-p)
 (defstruct native-menu-entry id text enabled children)
 (defstruct native-tray
-  context loop display registry compositor shm shell seat pointer keyboard
+  context loop display registry compositor shm shell seat pointer
   (outputs (make-hash-table)) output surface layer frame
-  width height (scale 1) buffers dirty-p paint-source clock-source sample-source
-  (sampler (make-sample-state)) worker sample
-  xkb-context keymap key-state
-  (x 0d0) (y 0d0) (scroll 0) (sort :cpu) (query "") search-p
+  width height (scale 1) buffers dirty-p paint-source
+  (sampler (make-sample-state)) worker sample rate-history
+  x y (scroll 0) (sort :cpu)
   rows table-key world-zones world-settings month year (menu-scroll 0) menu-stack menu-item menu-path hover (hit-areas nil))
 
 (defvar *native-tray* nil)

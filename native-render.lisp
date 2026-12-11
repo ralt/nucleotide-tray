@@ -41,6 +41,12 @@
          (draw:show-text (substitute #\? #\Nul text)))
     (draw:restore)))
 
+(defun native-point-in-rect-p (x y left top width height)
+  (and x y (<= left x) (< x (+ left width)) (<= top y) (< y (+ top height))))
+
+(defun native-pointer-in-rect-p (tray x y width height)
+  (native-point-in-rect-p (native-tray-x tray) (native-tray-y tray) x y width height))
+
 (defun native-hit (tray name x y width height &optional argument)
   (push (list name x y width height argument) (native-tray-hit-areas tray)))
 
@@ -63,14 +69,40 @@
     (native-rect (+ x 14) (+ y 87) (- width 28) 4 #x283545)
     (native-rect (+ x 14) (+ y 87) (* (- width 28) (min 1 (max 0 fraction))) 4 +native-accent+)))
 
-(defun native-rate-metric (x y width title rates first second)
+(defun native-rate-graph (rates x y width height)
+  (let ((peak (loop for pair in rates when pair maximize (max (car pair) (cdr pair)))))
+    (native-rect x (+ y (- height 1)) width 1 #x283545)
+    (when (and peak (plusp peak))
+      (draw:save)
+      (unwind-protect
+           (loop for series in (list #'cdr #'car)
+                 for color in '(#x9fb7f5 #x80dbc9)
+                 do (native-color color)
+                    (draw:set-line-width 1.5)
+                    (loop with connected = nil
+                          for pair in rates
+                          for index from 0
+                          for px = (- (+ x width -1) (* index (/ (- width 2) (1- +native-rate-history-length+))))
+                          do (if pair
+                                 (let ((py (+ y 1 (* (- height 3) (- 1 (/ (funcall series pair) peak))))))
+                                   (if connected (draw:line-to px py) (draw:move-to px py))
+                                   (setf connected t))
+                                 (setf connected nil)))
+                    (draw:stroke))
+        (draw:restore)))))
+
+(defun native-rate-metric (x y width title rates history first second)
   (native-metric x y width title
                  (if rates (format nil "~A/s" (native-bytes (car rates))) "…")
                  (if rates (format nil "~A · ~A ~A/s" first second (native-bytes (cdr rates)))
-                     (format nil "~A / ~A" first second))))
+                     (format nil "~A / ~A" first second)))
+  (if (>= width 300)
+      (native-rate-graph history (+ x 204) (+ y 18) (- width 218) 64)
+      (native-rate-graph history (+ x 14) (+ y 81) (- width 28) 14)))
 
 (defun render-native-metrics (tray x y width)
   (let* ((sample (native-tray-sample tray))
+         (history (native-tray-rate-history tray))
          (cpu (and sample (activity-sample-cpu sample)))
          (memory (native-memory-used sample))
          (total (and sample (activity-sample-memory sample)))
@@ -82,9 +114,9 @@
                    (if total (format nil "~A total" (native-bytes (* 1024 total))) "Physical memory")
                    (and memory total (plusp total) (/ memory (* 1024 total))))
     (native-rate-metric x (+ y 112) part "Network" (and sample (activity-sample-network sample))
-                        "Receive" "Send")
+                        (mapcar #'car history) "Receive" "Send")
     (native-rate-metric right (+ y 112) part "Disk I/O" (and sample (activity-sample-disk sample))
-                        "Read" "Write")))
+                        (mapcar #'cdr history) "Read" "Write")))
 
 (defun native-process-value (process field &optional memory)
   (ecase field
@@ -123,27 +155,17 @@
 (defun native-process-rows (tray)
   (let* ((sample (native-tray-sample tray))
          (sort (native-tray-sort tray))
-         (query (native-tray-query tray))
-         (key (list sample sort query)))
+         (key (cons sample sort)))
     (unless (equal key (native-tray-table-key tray))
       (setf (native-tray-table-key tray) key
             (native-tray-rows tray)
-            (coerce
-             (stable-sort (loop for process in (and sample (activity-sample-processes sample))
-                                when (or (zerop (length query))
-                                         (search query (process-reading-command process) :test #'char-equal)
-                                         (search query (process-reading-user process) :test #'char-equal)
-                                         (search query (princ-to-string (process-reading-pid process))))
-                                  collect process)
-                          (lambda (a b) (native-process-less-p sort a b)))
-             'vector)))
+            (stable-sort (coerce (and sample (activity-sample-processes sample)) 'vector)
+                         (lambda (a b) (native-process-less-p sort a b)))))
     (native-tray-rows tray)))
 
 (defun native-process-panel (tray x y width height)
   (native-rect x y width height +native-card+)
   (let* ((left (+ x 12))
-         (search-x (+ x (min 180 (/ width 4))))
-         (search-width (- (+ x width) search-x 12))
          (rows (native-process-rows tray))
          (table-y (+ y 66))
          (memory (and (native-tray-sample tray) (activity-sample-memory (native-tray-sample tray))))
@@ -153,14 +175,7 @@
                     ("CPU %" :cpu 62) ("RAM %" :memory 62) ("RES" :resident 83)
                     ("THR" :threads 44) ("NI" :nice 42) ("Command" :command nil))))
     (setf (native-tray-scroll tray) offset)
-    (native-text (format nil "Processes  ~D" (length rows)) left (+ y 27) :bold t :width (- search-x left 8))
-    (native-rect search-x (+ y 9) search-width 29
-                 (if (native-tray-search-p tray) #x314657 #x23303f))
-    (native-text (if (zerop (length (native-tray-query tray)))
-                     "Filter by command, user, or PID"
-                     (native-tray-query tray))
-                 (+ search-x 10) (+ y 28) :size 13 :width (- search-width 18))
-    (native-hit tray :search search-x (+ y 9) search-width 29)
+    (native-text (format nil "Processes  ~D" (length rows)) left (+ y 27) :bold t)
     (native-rect left (+ y 43) (- width 24) 23 #x253245)
     (loop with cx = left
           for (title field requested) in columns
@@ -187,6 +202,26 @@
                       (incf cx cell-width)))
     (native-hit tray :table x table-y width (max 0 (- height 66)))))
 
+(draw::define-flexible (native-calendar-text-extents context text)
+  ;; CL-Cairo2's text-extents uses a deprecated CFFI struct type spelling.
+  (cffi:with-foreign-object (extents '(:struct draw::cairo_text_extents_t))
+    (draw::cairo_text_extents context text extents)
+    (cffi:with-foreign-slots ((draw::x_bearing draw::y_bearing draw::width draw::height)
+                             extents (:struct draw::cairo_text_extents_t))
+      (values draw::x_bearing draw::y_bearing draw::width draw::height))))
+
+(defun native-calendar-label (text x y &optional (color +native-text+))
+  (draw:save)
+  (unwind-protect
+       (progn
+         (native-color color)
+         (draw:select-font-face "sans" :normal :normal)
+         (draw:set-font-size 12)
+         (multiple-value-bind (left top width height) (native-calendar-text-extents text)
+           (draw:move-to (- x left (/ width 2)) (- y top (/ height 2))))
+         (draw:show-text text))
+    (draw:restore)))
+
 (defun native-calendar (tray x y width)
   (multiple-value-bind (second minute hour day month year) (get-decoded-time)
     (declare (ignore second minute hour))
@@ -207,17 +242,17 @@
       (native-hit tray :month (+ x width -26) y 26 24 1)
       (loop for name in '("Mo" "Tu" "We" "Th" "Fr" "Sa" "Su")
             for column from 0
-            do (native-text name (+ x (* cell column) 6) (+ y 40)
-                            :size 12 :color +native-muted+))
+            do (native-calendar-label name (+ x (* (+ column 1/2) cell)) (+ y 36)
+                                      +native-muted+))
       (loop for n from 1 to 31
             for day-time = (+ first (* 86400 (1- n)))
             while (= (nth-value 4 (decode-universal-time day-time 0)) show-month)
             for cell-index = (+ weekday (1- n))
-            for cx = (+ x (* (mod cell-index 7) cell))
-            for cy = (+ y 48 (* (floor cell-index 7) 24))
+            for cx = (round (+ x (* (+ (mod cell-index 7) 1/2) cell)))
+            for cy = (+ y 60 (* (floor cell-index 7) 24))
             do (when (and (= show-month month) (= show-year year) (= n day))
-                 (native-rect cx cy cell 21 #x315d5b))
-               (native-text (princ-to-string n) (+ cx 7) (+ cy 16) :size 12)))))
+                 (native-rect (- cx 10) (- cy 10) 20 20 #x315d5b))
+               (native-calendar-label (princ-to-string n) cx cy)))))
 
 (defun native-time-panel (tray x y width height)
   (native-rect x y width (min height (+ 340 (* 26 (length *world-clocks*)))) +native-card+)
@@ -263,27 +298,34 @@
 
 (defvar *native-icon-paths* (make-hash-table :test #'equal))
 
+(defun native-probe-icon (name directories)
+  (loop for directory in directories
+        thereis (loop for size in '("" "24x24" "22x22" "32x32" "scalable" "symbolic" "48x48" "16x16")
+                      thereis (loop for kind in '("" "status" "apps" "devices" "actions")
+                                    thereis (loop for extension in '("png" "svg")
+                                                  for path = (merge-pathnames
+                                                              (format nil "~{~A/~}~A.~A"
+                                                                      (remove "" (list size kind) :test #'equal)
+                                                                      name extension)
+                                                              directory)
+                                                  thereis (probe-file path))))))
+
 (defun native-find-icon (name theme-path)
-  (or (gethash (cons name theme-path) *native-icon-paths*)
-      (let ((absolute (and (uiop:absolute-pathname-p (pathname name)) (probe-file name))))
-        (setf (gethash (cons name theme-path) *native-icon-paths*)
-              (or absolute
-                  (and (not (find #\/ name))
-                       (loop for directory in (append
-                                               (when theme-path
-                                                 (list (uiop:ensure-directory-pathname theme-path)))
-                                               (list #P"/usr/share/pixmaps/"
-                                                     #P"/usr/share/icons/hicolor/"
-                                                     #P"/usr/share/icons/Adwaita/"))
-                             thereis (loop for size in '("" "24x24" "22x22" "32x32" "scalable" "symbolic" "48x48")
-                                           thereis (loop for kind in '("" "status" "apps" "devices" "actions")
-                                                         thereis (loop for extension in '("png" "svg")
-                                                                       for path = (merge-pathnames
-                                                                                   (format nil "~{~A/~}~A.~A"
-                                                                                           (remove "" (list size kind) :test #'equal)
-                                                                                           name extension)
-                                                                                   directory)
-                                                                       thereis (probe-file path)))))))))))
+  (let ((key (cons name theme-path)))
+    (multiple-value-bind (cached present-p) (gethash key *native-icon-paths*)
+      (if present-p
+          cached
+          (setf (gethash key *native-icon-paths*)
+                (cond
+                  ((uiop:absolute-pathname-p (pathname name)) (probe-file name))
+                  ((not (find #\/ name))
+                   (let ((directories
+                           (append (when theme-path (list (uiop:ensure-directory-pathname theme-path)))
+                                   '(#P"/usr/share/pixmaps/" #P"/usr/share/icons/hicolor/"
+                                     #P"/usr/share/icons/Adwaita/"))))
+                     (or (native-probe-icon name directories)
+                         (unless (uiop:string-suffix-p name "-symbolic")
+                           (native-probe-icon (concatenate 'string name "-symbolic") directories)))))))))))
 
 (defvar *native-icon-pixbufs* (make-hash-table :test #'equal))
 
@@ -365,11 +407,21 @@
                              (property-string props "IconName"))
           for path = (and icon-name (native-find-icon icon-name (property-string props "IconThemePath")))
           do (native-hit tray :item x 18 38 46 item)
+             (when (native-pointer-in-rect-p tray x 18 38 46)
+               (native-rect x 18 38 46 #x29384b))
              (unless (or (and path (native-render-named-icon path (+ x 7) 29 24))
                          (and attention (native-render-pixmap props "AttentionIconPixmap" (+ x 7) 29 24))
                          (native-render-pixmap props "IconPixmap" (+ x 7) 29 24))
                (native-text (subseq (or (property-string props "Title") "?") 0 1)
                             (+ x 11) 48 :bold t :color +native-accent+)))))
+
+(defun native-menu-label (label)
+  (with-output-to-string (text)
+    (loop for index below (length label)
+          do (when (and (char= (char label index) #\_)
+                        (< (1+ index) (length label)))
+               (incf index))
+             (write-char (char label index) text))))
 
 (defun native-read-menu-level (node &optional (depth 0))
   (with-variant (children (g-variant-get-child-value node 2))
@@ -384,12 +436,13 @@
                       (with-variant (toggle (g-variant-lookup-value properties "toggle-state" (null-pointer)))
                         (let ((name (property-string properties "label")))
                           (when (and name (not (equal (property-string properties "type") "separator")))
-                            (make-native-menu-entry
-                             :id (g-variant-get-int32 id)
-                             :enabled (property-boolean properties "enabled" t)
-                             :text (if (and (variant-type-p toggle "i") (= 1 (g-variant-get-int32 toggle)))
-                                       (concatenate 'string "✓ " name) name)
-                             :children (when (< depth 12) (native-read-menu-level entry (1+ depth)))))))))))))
+                            (let ((label (native-menu-label name)))
+                              (make-native-menu-entry
+                               :id (g-variant-get-int32 id)
+                               :enabled (property-boolean properties "enabled" t)
+                               :text (if (and (variant-type-p toggle "i") (= 1 (g-variant-get-int32 toggle)))
+                                         (concatenate 'string "✓ " label) label)
+                               :children (when (< depth 12) (native-read-menu-level entry (1+ depth))))))))))))))
           when item collect item)))
 
 (defun close-native-menu (tray)
@@ -423,7 +476,7 @@
            (x (max 22 (- width 342)))
            (y 64))
       (when back
-        (native-rect x y 320 30 #x29384b)
+        (native-rect x y 320 30 (if (native-pointer-in-rect-p tray x y 320 30) #x385269 #x29384b))
         (native-text "‹ Back" (+ x 12) (+ y 20) :bold t)
         (native-hit tray :back x y 320 30)
         (incf y 30))
@@ -432,34 +485,41 @@
               (min (native-tray-menu-scroll tray) (max 0 (- (length entries) capacity)))))
       (native-hit tray :menu-body x y 320 (min (- height y) (* 29 (length entries))))
       (loop for entry in (nthcdr (native-tray-menu-scroll tray) entries)
-            while (< (+ y 29) height)
-            do
-               (native-rect x y 320 29 #x29384b)
+            while (<= (+ y 29) height)
+            for enabled = (native-menu-entry-enabled entry)
+            do (native-rect x y 320 29
+                            (if (and enabled (native-pointer-in-rect-p tray x y 320 29))
+                                #x385269 #x29384b))
                (native-text (native-menu-entry-text entry) (+ x 12) (+ y 20) :width 280
-                            :color (if (native-menu-entry-enabled entry) +native-text+ +native-muted+))
+                            :color (if enabled +native-text+ +native-muted+))
                (when (native-menu-entry-children entry)
                  (native-text "›" (+ x 299) (+ y 20)))
-               (when (native-menu-entry-enabled entry) (native-hit tray :menu x y 320 29 entry))
+               (when enabled (native-hit tray :menu x y 320 29 entry))
                (incf y 29)))))
 
 (defun native-hit-at (tray x y)
   (find-if (lambda (hit)
              (destructuring-bind (name left top width height argument) hit
                (declare (ignore name argument))
-               (and (<= left x (+ left width)) (<= top y (+ top height)))))
+               (native-point-in-rect-p x y left top width height)))
            (native-tray-hit-areas tray)))
+
+(defun native-hover-target (tray)
+  (let ((hit (native-hit-at tray (native-tray-x tray) (native-tray-y tray))))
+    (case (first hit)
+      ((:item :menu) (sixth hit))
+      (:back :back))))
 
 (defun native-pointer-motion (tray x y)
   (setf (native-tray-x tray) x (native-tray-y tray) y)
-  (let* ((hit (native-hit-at tray x y))
-         (item (when (eq (first hit) :item) (sixth hit))))
-    (unless (eq item (native-tray-hover tray))
-      (setf (native-tray-hover tray) item)
+  (let ((target (native-hover-target tray)))
+    (unless (eq target (native-tray-hover tray))
+      (setf (native-tray-hover tray) target)
       (queue-native-paint tray))))
 
 (defun render-native-tooltip (tray width)
   (let* ((item (and (not (native-tray-menu-stack tray)) (native-tray-hover tray)))
-         (properties (and item (tray-item-properties item))))
+         (properties (and (tray-item-p item) (tray-item-properties item))))
     (when (and properties (tray-item-registered-p item))
       (with-variant (tip (g-variant-lookup-value properties "ToolTip" (null-pointer)))
         (let* ((label (or (and (variant-type-p tip "(sa(iiay)ss)")
@@ -473,7 +533,6 @@
 
 (defun native-click (tray button x y)
   (let* ((hit (native-hit-at tray x y)) (type (first hit)) (argument (sixth hit)))
-    (setf (native-tray-search-p tray) (eq type :search))
     (case type
       (:item (case button (272 (activate-tray-item argument #'show-native-menu))
                           (273 (show-native-menu argument))
@@ -491,7 +550,6 @@
       (otherwise
        (close-native-menu tray)
        (case type
-         (:search nil)
          (:sort (setf (native-tray-sort tray) argument (native-tray-scroll tray) 0))
          (:month
           (let ((month (+ (native-tray-month tray) argument)))
@@ -515,22 +573,6 @@
          (setf (native-tray-menu-scroll tray) (max 0 (+ (native-tray-menu-scroll tray) step)))
          (queue-native-paint tray))))))
 
-(defun native-key (tray key character)
-  (cond
-    ((= key #xff1b) ; Escape
-     (setf (native-tray-search-p tray) nil)
-     (close-native-menu tray))
-    ((native-tray-search-p tray)
-     (let ((query (native-tray-query tray)))
-       (cond
-         ((and (= key #xff08) (plusp (length query))) ; Backspace
-          (setf (native-tray-query tray) (subseq query 0 (1- (length query)))))
-         ((= key #xff0d) (setf (native-tray-search-p tray) nil))
-         ((and (<= 32 character #x10ffff) (< (length query) 512))
-          (setf (native-tray-query tray) (concatenate 'string query (string (code-char character))))))
-       (setf (native-tray-scroll tray) 0)
-       (queue-native-paint tray)))))
-
 (defun native-tray-view-changed (event item)
   (when *native-tray*
     (when (and (eq event :remove) (eq item (native-tray-menu-item *native-tray*)))
@@ -547,7 +589,7 @@
     (setf (native-tray-hit-areas tray) nil)
     (native-rect 0 0 width height +native-background+)
     (native-text "System activity" margin 47 :size 28 :bold t)
-    (native-text (format nil "Updates every ~D seconds" +sample-seconds+)
+    (native-text (format nil "Updates every ~D second~:P" (activity-refresh-delay))
                  margin 66 :size 12 :color +native-muted+)
     (when (and (> width 450) (> height 330))
       (render-native-metrics tray margin top main-width)
@@ -555,4 +597,5 @@
       (native-time-panel tray (+ (* 2 margin) main-width) top sidebar-width (- height top margin)))
     (render-native-tray-icons tray width)
     (render-native-menu tray width height)
+    (setf (native-tray-hover tray) (native-hover-target tray))
     (render-native-tooltip tray width)))

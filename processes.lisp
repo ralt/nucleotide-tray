@@ -1,6 +1,7 @@
 (in-package #:nucleotide-tray)
 
-(defconstant +sample-seconds+ 10)
+(defvar *refresh-delay* 10
+  "Seconds between activity samples, as a positive integer.")
 
 (defstruct process-reading
   pid started command user state threads nice ticks rss cpu)

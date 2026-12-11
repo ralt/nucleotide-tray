@@ -17,20 +17,7 @@
 (foreign-pointer-routine g-source-unref void source)
 (foreign-pointer-routine memfd-create int (name c-string) (flags unsigned-int))
 
-(foreign-pointer-routine xkb-context-new system-area-pointer (flags int))
-(foreign-pointer-routine xkb-context-unref void context)
-(foreign-pointer-routine xkb-keymap-new-from-string system-area-pointer
-  context string (format int) (flags int))
-(foreign-pointer-routine xkb-keymap-unref void keymap)
-(foreign-pointer-routine xkb-state-new system-area-pointer keymap)
-(foreign-pointer-routine xkb-state-unref void state)
-(foreign-pointer-routine xkb-state-update-mask unsigned-int state
-  (depressed unsigned-int) (latched unsigned-int) (locked unsigned-int)
-  (depressed-layout unsigned-int) (latched-layout unsigned-int) (locked-layout unsigned-int))
-(foreign-pointer-routine xkb-state-key-get-one-sym unsigned-int state (key unsigned-int))
-(foreign-pointer-routine xkb-state-key-get-utf32 unsigned-int state (key unsigned-int))
-
-(declaim (ftype function render-native-dashboard native-click native-scroll-processes native-key native-pointer-motion clear-native-icon-cache))
+(declaim (ftype function render-native-dashboard native-click native-scroll-processes native-pointer-motion clear-native-icon-cache))
 
 ;; Compositors can advertise new DRM formats that predate neither this client
 ;; nor its protocol XML. This renderer only uses the required XRGB8888 format.
@@ -147,6 +134,13 @@
           (native-tray-width tray) nil
           (native-tray-height tray) nil)))
 
+(defun clear-native-hover (tray)
+  (setf (native-tray-x tray) nil
+        (native-tray-y tray) nil)
+  (when (native-tray-hover tray)
+    (setf (native-tray-hover tray) nil)
+    (queue-native-paint tray)))
+
 (defun native-output-matches-p (output)
   (or (null *background-output*)
       (equal *background-output* (native-output-name output))
@@ -157,6 +151,7 @@
           (loop for output being the hash-keys of (native-tray-outputs tray) using (hash-value info)
                 when (native-output-matches-p info) return output)))
     (when (and (native-tray-output tray) (not (eq output (native-tray-output tray))))
+      (clear-native-hover tray)
       (clear-native-surface tray))
     (when (and output (native-tray-surface tray))
       (let ((scale (max 1 (or (native-output-scale (gethash output (native-tray-outputs tray))) 1))))
@@ -178,7 +173,7 @@
         (layer::zwlr-layer-surface-v1.set-size layer 0 0)
         (layer::zwlr-layer-surface-v1.set-anchor layer '(:top :bottom :left :right))
         (layer::zwlr-layer-surface-v1.set-exclusive-zone layer -1)
-        (layer::zwlr-layer-surface-v1.set-keyboard-interactivity layer :on-demand)
+        (layer::zwlr-layer-surface-v1.set-keyboard-interactivity layer :none)
         (push (wl:evelambda
                 (:configure (serial width height)
                  (layer::zwlr-layer-surface-v1.ack-configure layer serial)
@@ -206,20 +201,6 @@
           (wl:wl-proxy-hooks output))
     output))
 
-(defun set-native-keymap (tray fd size)
-  (unwind-protect
-       (when (plusp size)
-         (let ((data (sb-posix:mmap (null-pointer) size sb-posix:prot-read sb-posix:map-private fd 0)))
-           (unwind-protect
-                (let* ((keymap (xkb-keymap-new-from-string (native-tray-xkb-context tray) data 1 0))
-                       (state (unless (pointer-null-p keymap) (xkb-state-new keymap))))
-                  (when (native-tray-key-state tray) (xkb-state-unref (native-tray-key-state tray)))
-                  (when (native-tray-keymap tray) (xkb-keymap-unref (native-tray-keymap tray)))
-                  (setf (native-tray-keymap tray) (unless (pointer-null-p keymap) keymap)
-                        (native-tray-key-state tray) (and state (not (pointer-null-p state)) state)))
-             (sb-posix:munmap data size))))
-    (sb-posix:close fd)))
-
 (defun bind-native-pointer (tray seat)
   (let ((pointer (wl:wl-seat.get-pointer seat)))
     (setf (native-tray-pointer tray) pointer)
@@ -229,9 +210,7 @@
              (native-pointer-motion tray x y))
             (:leave (serial surface)
              (declare (ignore serial surface))
-             (when (native-tray-hover tray)
-               (setf (native-tray-hover tray) nil)
-               (queue-native-paint tray)))
+             (clear-native-hover tray))
             (:motion (time x y)
              (declare (ignore time))
              (native-pointer-motion tray x y))
@@ -245,25 +224,6 @@
                (native-scroll-processes tray (signum value)))))
           (wl:wl-proxy-hooks pointer))))
 
-(defun bind-native-keyboard (tray seat)
-  (let ((keyboard (wl:wl-seat.get-keyboard seat)))
-    (setf (native-tray-keyboard tray) keyboard)
-    (push (wl:evlambda
-            (:keymap (format fd size)
-             (if (eq format :xkb-v1) (set-native-keymap tray fd size) (sb-posix:close fd)))
-            (:key (serial time key event)
-             (declare (ignore serial time))
-             (let ((state (native-tray-key-state tray)))
-               (when (and state (eq event :pressed))
-                 (native-key tray (xkb-state-key-get-one-sym state (+ key 8))
-                             (xkb-state-key-get-utf32 state (+ key 8))))))
-            (:modifiers (serial depressed latched locked group)
-             (declare (ignore serial))
-             (when (native-tray-key-state tray)
-               (xkb-state-update-mask (native-tray-key-state tray)
-                                      depressed latched locked 0 0 group))))
-          (wl:wl-proxy-hooks keyboard))))
-
 (defun bind-native-seat (tray registry id version)
   (unless (native-tray-seat tray)
     (let ((seat (wl:wl-registry.bind registry id 'wl:wl-seat (min version 7))))
@@ -271,9 +231,7 @@
       (push (wl:evlambda
               (:capabilities (caps)
                (when (and (member :pointer caps) (not (native-tray-pointer tray)))
-                 (bind-native-pointer tray seat))
-               (when (and (member :keyboard caps) (not (native-tray-keyboard tray)))
-                 (bind-native-keyboard tray seat))))
+                 (bind-native-pointer tray seat))))
             (wl:wl-proxy-hooks seat)))))
 
 (defun connect-native-wayland (tray)
@@ -324,11 +282,7 @@
       (g-main-loop-quit (native-tray-loop *native-tray*))
       0)))
 
-(define-alien-callable native-clock-tick int ((data system-area-pointer))
-  (let ((unused data)) (declare (ignore unused)))
-  (reconcile-native-output *native-tray*)
-  (queue-native-paint *native-tray*)
-  1)
+(defconstant +native-rate-history-length+ 12)
 
 (defvar *native-sample-result* nil)
 
@@ -338,6 +292,10 @@
       (sb-thread:with-mutex (*native-lock*) (shiftf *native-sample-result* nil))
     (when (and sample (eq tray *native-tray*))
       (setf (native-tray-sample tray) sample)
+      (push (cons (activity-sample-network sample) (activity-sample-disk sample))
+            (native-tray-rate-history tray))
+      (let ((last (nthcdr (1- +native-rate-history-length+) (native-tray-rate-history tray))))
+        (when last (setf (cdr last) nil)))
       (queue-native-paint tray)))
   0)
 
@@ -357,16 +315,24 @@
                (error (condition) (report-tray-error condition))))
            :name "nucleotide-tray native sampling"))))
 
-(define-alien-callable native-sample-tick int ((data system-area-pointer))
+(defun activity-refresh-delay ()
+  (if (typep *refresh-delay* '(integer 1 *)) *refresh-delay* 10))
+
+(define-alien-callable native-clock-tick int ((data system-area-pointer))
   (let ((unused data)) (declare (ignore unused)))
-  (request-native-sample *native-tray*)
+  (let* ((tray *native-tray*)
+         (previous (sample-state-previous-system (native-tray-sampler tray))))
+    (reconcile-native-output tray)
+    (queue-native-paint tray)
+    (when (or (null previous)
+              (>= (- (get-internal-real-time) (system-reading-sampled-at previous))
+                  (* (activity-refresh-delay) internal-time-units-per-second)))
+      (request-native-sample tray)))
   1)
 
 (define-alien-callable native-first-sample-tick int ((data system-area-pointer))
   (let ((unused data)) (declare (ignore unused)))
-  (if (request-native-sample *native-tray*)
-      (progn (native-source (g-timeout-source-new-seconds +sample-seconds+) 'native-sample-tick) 0)
-      1))
+  (if (request-native-sample *native-tray*) 0 1))
 
 (define-alien-callable native-stop-loop int ((data system-area-pointer))
   (let ((unused data)) (declare (ignore unused)))
@@ -377,12 +343,10 @@
   (handler-case
       (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow)
         (load-shared-object "libglib-2.0.so.0")
-        (load-shared-object "libxkbcommon.so.0")
         (load-shared-object "libgdk_pixbuf-2.0.so.0")
         (let* ((context (g-main-context-new))
                (loop (g-main-loop-new context 0))
-               (tray (make-native-tray :context context :loop loop
-                                       :xkb-context (xkb-context-new 0))))
+               (tray (make-native-tray :context context :loop loop)))
           (g-main-context-push-thread-default context)
           (sb-thread:with-mutex (*native-lock*) (setf *native-tray* tray))
           (setf *tray-view* #'native-tray-view-changed)
@@ -391,7 +355,8 @@
                  (connect-native-wayland tray)
                  (start-status-notifier)
                  (request-native-sample tray)
-                 (native-source (g-timeout-source-new-seconds 1) 'native-first-sample-tick)
+                 (when (> (activity-refresh-delay) 1)
+                   (native-source (g-timeout-source-new-seconds 1) 'native-first-sample-tick))
                  (native-source (g-timeout-source-new-seconds 1) 'native-clock-tick)
                  (g-main-loop-run loop))
             (sb-thread:with-mutex (*native-lock*) (setf *native-tray* nil *native-sample-result* nil))
@@ -405,10 +370,6 @@
                    (handler-case (clear-native-surface tray)
                      (error (condition) (report-tray-error condition)))
                 (wl:wl-display-disconnect (native-tray-display tray))))
-            (when (native-tray-key-state tray) (xkb-state-unref (native-tray-key-state tray)))
-            (when (native-tray-keymap tray) (xkb-keymap-unref (native-tray-keymap tray)))
-            (unless (pointer-null-p (native-tray-xkb-context tray))
-              (xkb-context-unref (native-tray-xkb-context tray)))
             (g-main-context-pop-thread-default context)
             (g-main-loop-unref loop)
             (g-main-context-unref context))))

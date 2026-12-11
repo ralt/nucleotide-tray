@@ -1,6 +1,6 @@
 (defpackage #:nucleotide-tray
   (:use #:cl #:sb-alien)
-  (:export #:start-tray #:stop-tray #:*background-output* #:*world-clocks*))
+  (:export #:start-tray #:stop-tray #:*background-output* #:*world-clocks* #:*refresh-delay*))
 
 (in-package #:nucleotide-tray)
 
