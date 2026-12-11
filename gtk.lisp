@@ -11,6 +11,7 @@
 (defvar *dashboard* nil)
 (defparameter *dashboard-definition* (gensym "DASHBOARD"))
 (defvar *open-dashboard-definition* nil)
+(defvar *open-world-clocks* nil)
 
 (defun null-pointer ()
   (sb-sys:int-sap 0))
@@ -79,14 +80,11 @@
           (gtk:calendar-show-week-numbers-p calendar) t
           (gtk:widget-size-request panel) '(286 -1))
     (gtk:box-append panel calendar)
-    (label panel "World clocks" "section-title")
+    (when *world-clocks*
+      (label panel "World clocks" "section-title"))
     (values panel clock date
             (remove nil
-                    (loop for (city identifier) in '(("UTC" "UTC")
-                                                     ("New York" "America/New_York")
-                                                     ("Los Angeles" "America/Los_Angeles")
-                                                     ("Kolkata" "Asia/Kolkata")
-                                                     ("Sydney" "Australia/Sydney"))
+                    (loop for (city identifier) in *world-clocks*
                           collect (world-clock panel city identifier))))))
 
 (defun refresh-clock (dashboard clocks)
@@ -103,6 +101,20 @@
   (glib:source-remove (dashboard-clock-source dashboard))
   (glib:source-remove (dashboard-metrics-source dashboard))
   (setf *activity-view* nil *dashboard* nil))
+
+(defun start-activity-timer (dashboard activity)
+  (request-activity-sample activity)
+  ;; Rate counters need two samples. Take their baseline immediately and
+  ;; wait only one second for the first measured rates.
+  (glib:timeout-add-seconds
+   1 (lambda ()
+       (if (request-activity-sample activity)
+           (progn
+             (setf (dashboard-metrics-source dashboard)
+                   (glib:timeout-add-seconds +sample-seconds+
+                                             (lambda () (request-activity-sample activity) t)))
+             nil)
+           t))))
 
 (defun build-dashboard ()
   (let* ((window (gtk:make-application-window :application *application*))
@@ -133,15 +145,15 @@
       (multiple-value-bind (sidebar clock date clocks) (make-time-panel)
         (gtk:box-append body sidebar)
         (let ((dashboard (make-dashboard :window window :tray-row tray-row :clock clock :date date)))
-          (setf *dashboard* dashboard *open-dashboard-definition* *dashboard-definition*)
+          (setf *dashboard* dashboard
+                *open-dashboard-definition* *dashboard-definition*
+                *open-world-clocks* (copy-tree *world-clocks*))
           (populate-tray)
           (refresh-clock dashboard clocks)
-          (request-activity-sample activity)
           (setf (dashboard-clock-source dashboard)
                 (glib:timeout-add-seconds 1 (lambda () (refresh-clock dashboard clocks)))
                 (dashboard-metrics-source dashboard)
-                (glib:timeout-add-seconds +sample-seconds+
-                                          (lambda () (request-activity-sample activity))))
+                (start-activity-timer dashboard activity))
           (gtk:connect window "close-request"
                        (lambda (window)
                          (declare (ignore window))
@@ -149,17 +161,22 @@
                          nil))
           dashboard)))))
 
+(defun dashboard-needs-refresh-p ()
+  (and *dashboard*
+       (or (not (eq *dashboard-definition* *open-dashboard-definition*))
+           (not (equal *world-clocks* *open-world-clocks*)))))
+
 (defun present-dashboard ()
   (handler-case
       (progn
-        (when (and *dashboard* (not (eq *dashboard-definition* *open-dashboard-definition*)))
+        (when (dashboard-needs-refresh-p)
           (gtk:window-close (dashboard-window *dashboard*)))
         (gtk:window-present (dashboard-window (or *dashboard* (build-dashboard)))))
     (error (condition) (report-tray-error condition)))
   nil)
 
 (defun refresh-open-dashboard ()
-  (when (and *dashboard* (not (eq *dashboard-definition* *open-dashboard-definition*)))
+  (when (dashboard-needs-refresh-p)
     (present-dashboard))
   nil)
 

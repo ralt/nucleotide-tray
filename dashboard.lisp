@@ -1,8 +1,16 @@
 (defpackage #:nucleotide-tray
   (:use #:cl #:sb-alien)
-  (:export #:open-dashboard #:start-tray))
+  (:export #:open-dashboard #:start-tray #:*world-clocks*))
 
 (in-package #:nucleotide-tray)
+
+(defvar *world-clocks*
+  '(("UTC" "UTC")
+    ("New York" "America/New_York")
+    ("Los Angeles" "America/Los_Angeles")
+    ("Kolkata" "Asia/Kolkata")
+    ("Sydney" "Australia/Sydney"))
+  "World clocks to show, as (LABEL IANA-TIME-ZONE) pairs. NIL hides the list.")
 
 (defun read-memory (&optional (path #P"/proc/meminfo"))
   (with-open-file (stream path :if-does-not-exist nil)

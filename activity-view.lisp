@@ -239,5 +239,4 @@
                                         (error (condition) (report-tray-error condition))))
                                     nil)))
                (error (condition) (report-tray-error condition))))
-           :name "nucleotide-tray sampling")))
-  t)
+           :name "nucleotide-tray sampling"))))

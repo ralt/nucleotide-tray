@@ -42,6 +42,19 @@ Disable your previous tray host in session startup. On a config reload, Nucleoti
 Tray takes over when the existing host exits. Press **Super+Space**, then **D**
 to open the dashboard.
 
+## Choose your world clocks
+
+Set `nucleotide-tray:*world-clocks*` after loading the module. Each entry has
+a label and an IANA time-zone name.
+
+```common-lisp
+(setf nucleotide-tray:*world-clocks*
+      '(("Paris" "Europe/Paris")
+        ("Tokyo" "Asia/Tokyo")))
+```
+
+Set it to `nil` to hide the world clocks.
+
 ## Hack on it live
 
 From Nucleotide’s Slynk REPL, evaluate `(nucleotide-tray:open-dashboard)`.
