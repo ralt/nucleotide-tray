@@ -234,10 +234,10 @@
            (first (encode-universal-time 0 0 12 1 show-month show-year 0))
            (weekday (nth-value 6 (decode-universal-time first 0)))
            (cell (/ width 7))
-           (day-size (min 16 (floor cell 5/4)))
+           (day-size (min 15 (floor cell 5/4)))
            (highlight-radius (min 17 (floor (- cell 2) 2))))
       (native-text (format nil "~A ~D" (aref names (1- show-month)) show-year)
-                   (+ x 26) (+ y 16) :size 15 :bold t :width (- width 50))
+                   (+ x 26) (+ y 16) :size 14 :bold t :width (- width 50))
       (native-text "‹" (+ x 5) (+ y 16) :bold t)
       (native-text "›" (+ x width -18) (+ y 16) :bold t)
       (native-hit tray :month x y 24 24 -1)
@@ -245,13 +245,13 @@
       (loop for name in '("Mo" "Tu" "We" "Th" "Fr" "Sa" "Su")
             for column from 0
             do (native-calendar-label name (+ x (* (+ column 1/2) cell)) (+ y 36)
-                                      (min 14 day-size) :color +native-muted+))
+                                      (min 13 day-size) :color +native-muted+))
       (loop for n from 1 to 31
             for day-time = (+ first (* 86400 (1- n)))
             while (= (nth-value 4 (decode-universal-time day-time 0)) show-month)
             for cell-index = (+ weekday (1- n))
             for cx = (round (+ x (* (+ (mod cell-index 7) 1/2) cell)))
-            for cy = (+ y 62 (* (floor cell-index 7) 32))
+            for cy = (+ y 60 (* (floor cell-index 7) 26))
             for today = (and (= show-month month) (= show-year year) (= n day))
             do (when today
                  (native-color #x315d5b)
@@ -261,7 +261,7 @@
                (native-calendar-label (princ-to-string n) cx cy day-size :bold today)))))
 
 (defun native-time-panel (tray x y width height)
-  (native-rect x y width (min height (+ 380 (* 26 (length *world-clocks*)))) +native-card+)
+  (native-rect x y width (min height (+ 354 (* 26 (length *world-clocks*)))) +native-card+)
   (multiple-value-bind (time date) (time-text)
     (native-text "Local time" (+ x 14) (+ y 23) :size 13 :color +native-muted+ :bold t)
     (native-text time (+ x 14) (+ y 73) :size 40 :bold t :width (- width 28))
@@ -273,9 +273,9 @@
           (loop for (title name) in *world-clocks*
                 collect (cons title (glib:make-identifier-time-zone :identifier name)))))
   (when *world-clocks*
-    (native-text "World clocks" (+ x 14) (+ y 365) :bold t)
+    (native-text "World clocks" (+ x 14) (+ y 339) :bold t)
     (loop for (city . zone) in (native-tray-world-zones tray)
-          for offset from 389 by 26
+          for offset from 363 by 26
           while (< offset height)
           do (native-text city (+ x 14) (+ y offset) :size 13 :color +native-muted+
                           :width (- width 115))
