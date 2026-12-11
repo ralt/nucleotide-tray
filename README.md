@@ -3,8 +3,9 @@
 <p align="center">Tray icons, live processes, and world clocks on a monitor of your choice.</p>
 <p align="center"><a href="#get-started">Get started</a> · <a href="#make-it-yours">Make it yours</a></p>
 
-Give a monitor a useful background. Open your app menus, check system activity,
-or sort running processes with a click.
+The dashboard lives on the desktop background and reserves no screen space.
+Windows can use the entire monitor. Move or close them to reveal the tray,
+system activity, and clocks.
 
 ![A dark Wayland desktop with a system tray, live readings, a process table, and world clocks](docs/dashboard.png)
 
@@ -16,16 +17,6 @@ or sort running processes with a click.
   network and disk activity graphs, above a sortable process table.
 - **Part of your Lisp desktop.** The dashboard runs inside [Nucleotide] and
   draws directly on a Wayland background layer.
-
-## Why a desktop layer?
-
-I usually keep one monitor clear so the tray, clocks, and system activity are
-always a glance away. When I move a window there, it’s usually temporary. I want
-that window to have the whole monitor, including the strip a status bar would
-reserve. The dashboard lives on the background layer, so it’s already there
-when I need it and comes back into view as soon as I move or close the window.
-It stays out of Nucleotide’s window layout and leaves the full workspace
-available.
 
 ## Get started
 
