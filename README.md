@@ -20,8 +20,21 @@ system activity, and clocks.
 
 ## Install
 
-Requires Nucleotide on Linux with River, Cairo, GdkPixbuf, and GLib
-introspection data.
+Requires Nucleotide on Linux with River. Install the system libraries and tray
+icons for your distribution.
+
+**Debian and Ubuntu**
+
+```sh
+sudo apt install libcairo2 libgdk-pixbuf-2.0-0 libgirepository-1.0-1 \
+  gir1.2-glib-2.0 librsvg2-common adwaita-icon-theme
+```
+
+**Fedora**
+
+```sh
+sudo dnf install cairo glib2 gobject-introspection gdk-pixbuf2 adwaita-icon-theme
+```
 
 With [Quicklisp] loaded in Nucleotide, clone the repository into its
 `local-projects` directory.
