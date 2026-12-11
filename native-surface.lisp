@@ -32,6 +32,12 @@
 
 (declaim (ftype function render-native-dashboard native-click native-scroll-processes native-key native-pointer-motion clear-native-icon-cache))
 
+;; Compositors can advertise new DRM formats that predate neither this client
+;; nor its protocol XML. This renderer only uses the required XRGB8888 format.
+(defmethod wl:wl-enum-keyword :around ((enum (eql 'wl:wl-shm.format)) value)
+  (handler-case (call-next-method)
+    (simple-error () value)))
+
 (defun native-source (source function)
   (unwind-protect
        (progn
