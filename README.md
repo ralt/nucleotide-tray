@@ -37,10 +37,10 @@ Add this to your Nucleotide init file and disable your previous tray in session 
 (nucleotide-tray:start-tray)
 ```
 
-> **Tip for single-monitor setups.** Switch to an empty workspace to uncover
-> the tray. With Nucleotide’s default bindings, press `Super+2` if workspace 2
-> is empty, or pick another with `Super+1` through `Super+9`. Press your
-> original workspace’s shortcut to return to your windows.
+> **Tip for single-monitor setups.** The tray sits behind your windows.
+> Switch to an empty workspace to see it. With Nucleotide’s default bindings,
+> press `Super+2` if workspace 2 is empty, or choose another with `Super+1`
+> through `Super+9`. Switch back to return to your windows.
 
 ## Make it yours
 
