@@ -1,7 +1,7 @@
 <h1 align="center">Nucleotide Tray</h1>
 <p align="center"><strong>A system tray that lives on your desktop.</strong></p>
 <p align="center">Tray icons, live processes, and world clocks on a monitor of your choice.</p>
-<p align="center"><a href="#get-started">Get started</a> · <a href="#make-it-yours">Make it yours</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#make-it-yours">Make it yours</a></p>
 
 The dashboard lives on the desktop background and reserves no screen space.
 Windows can use the entire monitor. Move or close them to reveal the tray,
@@ -18,22 +18,24 @@ system activity, and clocks.
 - **Part of your Lisp desktop.** The dashboard runs inside [Nucleotide] and
   draws directly on a Wayland background layer.
 
-## Get started
+## Install
 
-You’ll need Nucleotide on Linux with River’s layer-shell support, Cairo, GLib,
-and GdkPixbuf. Make the `wayflan-client`, `cl-cairo2`, and
-`cl-glib` systems available to ASDF.
+Requires Nucleotide on Linux with River, Cairo, GdkPixbuf, and GLib
+introspection data.
 
-Place or link a checkout as `nucleotide-tray/` alongside your Nucleotide init
-file, then add this to the init file.
+With [Quicklisp] loaded in Nucleotide, clone the repository into its
+`local-projects` directory.
 
-```common-lisp
-(load (merge-pathnames "nucleotide-tray/nucleotide.lisp" *load-truename*))
-(nucleotide-tray:start-tray)
+```sh
+git clone https://github.com/ralt/nucleotide-tray.git ~/quicklisp/local-projects/nucleotide-tray
 ```
 
-Disable your previous system tray in session startup. With Nucleotide Tray
-running, click the dashboard directly on the desktop to use it.
+Add this to your Nucleotide init file and disable your previous tray in session startup.
+
+```common-lisp
+(ql:quickload "nucleotide-tray")
+(nucleotide-tray:start-tray)
+```
 
 > **Tip for single-monitor setups.** Switch to an empty workspace to uncover
 > the tray. With Nucleotide’s default bindings, press `Super+2` if workspace 2
@@ -64,3 +66,4 @@ select the `nucleotide-tray Wayland` Lisp thread with `sb-sprof`.
 [GNU GPL v3 or later](LICENSE).
 
 [Nucleotide]: https://github.com/fmarl/nucleotide
+[Quicklisp]: https://www.quicklisp.org/beta/
