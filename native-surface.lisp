@@ -17,7 +17,7 @@
 (foreign-pointer-routine g-source-unref void source)
 (foreign-pointer-routine memfd-create int (name c-string) (flags unsigned-int))
 
-(declaim (ftype function render-native-dashboard native-click native-scroll-processes native-pointer-motion clear-native-icon-cache))
+(declaim (ftype function render-native-dashboard native-click native-scroll native-pointer-motion clear-native-icon-cache))
 
 ;; Compositors can advertise new DRM formats that predate neither this client
 ;; nor its protocol XML. This renderer only uses the required XRGB8888 format.
@@ -221,7 +221,7 @@
             (:axis (time axis value)
              (declare (ignore time))
              (when (eq axis :vertical-scroll)
-               (native-scroll-processes tray (signum value)))))
+               (native-scroll tray (signum value)))))
           (wl:wl-proxy-hooks pointer))))
 
 (defun bind-native-seat (tray registry id version)
@@ -339,6 +339,11 @@
   (g-main-loop-quit (native-tray-loop *native-tray*))
   0)
 
+(define-alien-callable native-indicators-changed int ((data system-area-pointer))
+  (let ((unused data)) (declare (ignore unused)))
+  (when *native-tray* (queue-native-paint *native-tray*))
+  0)
+
 (defun run-native-tray ()
   (handler-case
       (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow)
@@ -346,7 +351,8 @@
         (load-shared-object "libgdk_pixbuf-2.0.so.0")
         (let* ((context (g-main-context-new))
                (loop (g-main-loop-new context 0))
-               (tray (make-native-tray :context context :loop loop)))
+               (tray (make-native-tray :context context :loop loop))
+               (*native-indicators* (make-tray-indicators)))
           (g-main-context-push-thread-default context)
           (sb-thread:with-mutex (*native-lock*) (setf *native-tray* tray))
           (setf *tray-view* #'native-tray-view-changed)
@@ -354,12 +360,18 @@
                (progn
                  (connect-native-wayland tray)
                  (start-status-notifier)
+                 (start-tray-indicators
+                  *native-indicators*
+                  (lambda ()
+                    (g-main-context-invoke-full context 0 (callback 'native-indicators-changed)
+                                                (null-pointer) (null-pointer))))
                  (request-native-sample tray)
                  (when (> (activity-refresh-delay) 1)
                    (native-source (g-timeout-source-new-seconds 1) 'native-first-sample-tick))
                  (native-source (g-timeout-source-new-seconds 1) 'native-clock-tick)
                  (g-main-loop-run loop))
             (sb-thread:with-mutex (*native-lock*) (setf *native-tray* nil *native-sample-result* nil))
+            (stop-tray-indicators *native-indicators*)
             (when (native-tray-worker tray)
               (sb-thread:join-thread (native-tray-worker tray) :default nil))
             (setf *tray-view* nil)

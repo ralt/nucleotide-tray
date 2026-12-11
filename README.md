@@ -1,18 +1,22 @@
 <h1 align="center">Nucleotide Tray</h1>
 <p align="center"><strong>A system tray that lives on your desktop.</strong></p>
-<p align="center">Tray icons, live processes, and world clocks on a monitor of your choice.</p>
+<p align="center">Tray apps, volume and battery, live processes, and world clocks on a monitor of your choice.</p>
 <p align="center"><a href="#install">Install</a> · <a href="#make-it-yours">Make it yours</a></p>
 
 The dashboard lives on the desktop background and reserves no screen space.
 Windows can use the entire monitor. Move or close them to reveal the tray,
 system activity, and clocks.
 
-![A dark Wayland desktop with a system tray, live readings, a process table, and world clocks](docs/dashboard.png)
+![Dashboard with network, Bluetooth, package updates, volume, and battery in the upper-right corner, above system activity and world clocks](docs/dashboard.png)
 
 *Dashboard shown with example data.*
 
-- **Your usual tray apps.** Reach Wi-Fi, Bluetooth, and software updates from
-  their tray icons. Right-click for app menus.
+- **Tray apps.** Reach Wi-Fi, Bluetooth, and software updates from their tray
+  icons. The parcel icon shows a download arrow when updates are available.
+  Right-click a tray app for its menu.
+- **Volume and battery.** In the upper-right corner, scroll over the speaker or
+  its percentage to adjust the volume in 5% steps. Left-click to toggle mute.
+  Hover over the battery for charging status and estimated time when available.
 - **See what your system is doing.** CPU and memory readings sit alongside
   network and disk activity graphs, above a sortable process table.
 - **Part of your Lisp desktop.** The dashboard runs inside [Nucleotide] and
@@ -35,6 +39,9 @@ sudo apt install libcairo2 libgdk-pixbuf-2.0-0 libgirepository-1.0-1 \
 ```sh
 sudo dnf install cairo glib2 gobject-introspection gdk-pixbuf2 adwaita-icon-theme
 ```
+
+The volume indicator uses `wpctl` from the `wireplumber` package. The battery
+indicator uses the `upower` service and appears when it reports a battery.
 
 With [Quicklisp] loaded in Nucleotide, clone the repository into its
 `local-projects` directory.

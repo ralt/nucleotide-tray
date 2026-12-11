@@ -9,6 +9,7 @@
                (:file "dbus")
                (:file "tray")
                (:file "tray-actions")
+               (:file "indicators")
                (:file "native-package")
                (:module "protocol"
                 :components ((:wayflan-client-impl "wlr-layer-shell-unstable-v1"

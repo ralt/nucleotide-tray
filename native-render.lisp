@@ -405,25 +405,98 @@
                 collect item)
         #'string< :key #'tray-item-address))
 
+(defconstant +native-indicator-width+ 76)
+
+(defun native-volume-icon (volume)
+  (let ((percent (tray-volume-percent volume)))
+    (cond ((or (tray-volume-muted-p volume) (zerop percent)) "audio-volume-muted-symbolic")
+          ((< percent 34) "audio-volume-low-symbolic")
+          ((< percent 67) "audio-volume-medium-symbolic")
+          (t "audio-volume-high-symbolic"))))
+
+(defun render-native-indicator (tray x kind reading percent icon fallback &optional dim)
+  (let ((width +native-indicator-width+)
+        (color (if dim +native-muted+ +native-text+)))
+    (native-hit tray kind x 18 width 46 reading)
+    (when (native-pointer-in-rect-p tray x 18 width 46)
+      (native-rect x 18 width 46 #x29384b))
+    (let ((path (native-find-icon icon nil)))
+      (unless (and path (native-render-named-icon path (+ x 6) 32 18))
+        (native-text fallback (+ x 5) 45 :size 11 :color color)))
+    (native-text (format nil "~D%" percent) (+ x 29) 46 :size 13 :color color :width 46)))
+
 (defun render-native-tray-icons (tray width)
+  (multiple-value-bind (volume battery)
+      (sb-thread:with-mutex ((tray-indicators-lock *native-indicators*))
+        (values (tray-indicators-volume *native-indicators*)
+                (tray-indicators-battery *native-indicators*)))
+    (render-native-tray-row tray width volume battery)))
+
+(defun render-native-package-icon (x y icon-name attention)
+  (let* ((urgent (equal icon-name "software-update-urgent"))
+         (pending (or urgent attention (equal icon-name "software-update-available"))))
+    (draw:save)
+    (unwind-protect
+         (progn
+           (draw:translate x y)
+           (native-color (cond (urgent #xf0aa79) (pending +native-accent+) (t +native-text+)))
+           (draw:set-line-width 1.6)
+           (draw:move-to 1 6)
+           (draw:line-to 4 2)
+           (draw:line-to 16 2)
+           (draw:line-to 19 6)
+           (draw:line-to 19 18)
+           (draw:line-to 1 18)
+           (draw:close-path)
+           (draw:move-to 1 6)
+           (draw:line-to 19 6)
+           (draw:move-to 10 2)
+           (draw:line-to 10 6)
+           (when pending
+             (draw:move-to 10 9)
+             (draw:line-to 10 14)
+             (draw:move-to 7 11)
+             (draw:line-to 10 14)
+             (draw:line-to 13 11))
+           (draw:stroke))
+      (draw:restore))))
+
+(defun render-native-tray-row (tray width volume battery)
   (let* ((items (native-visible-tray-items))
-         (start (- width 26 (* 38 (length items)))))
-    (when items (native-rect (- start 5) 18 (- width start -5 22) 46 +native-card+))
+         (items-width (* 38 (length items)))
+         (row-width (+ items-width (* +native-indicator-width+ (+ (if volume 1 0) (if battery 1 0)))))
+         (start (- width 26 row-width)))
+    (when (plusp row-width)
+      (native-rect (- start 5) 18 (+ row-width 9) 46 +native-card+))
     (loop for item in items
           for x from start by 38
           for props = (tray-item-properties item)
           for attention = (equal (property-string props "Status") "NeedsAttention")
           for icon-name = (or (and attention (property-string props "AttentionIconName"))
                              (property-string props "IconName"))
-          for path = (and icon-name (native-find-icon icon-name (property-string props "IconThemePath")))
+          for updater = (equal (property-string props "Id") +package-updater-id+)
+          for path = (and (not updater) icon-name
+                          (native-find-icon icon-name (property-string props "IconThemePath")))
           do (native-hit tray :item x 18 38 46 item)
              (when (native-pointer-in-rect-p tray x 18 38 46)
                (native-rect x 18 38 46 #x29384b))
-             (unless (or (and path (native-render-named-icon path (+ x 7) 29 24))
-                         (and attention (native-render-pixmap props "AttentionIconPixmap" (+ x 7) 29 24))
-                         (native-render-pixmap props "IconPixmap" (+ x 7) 29 24))
-               (native-text (subseq (or (property-string props "Title") "?") 0 1)
-                            (+ x 11) 48 :bold t :color +native-accent+)))))
+             (if updater
+                 (render-native-package-icon (+ x 9) 31 icon-name attention)
+                 (unless (or (and path (native-render-named-icon path (+ x 7) 29 24))
+                             (and attention (native-render-pixmap props "AttentionIconPixmap" (+ x 7) 29 24))
+                             (native-render-pixmap props "IconPixmap" (+ x 7) 29 24))
+                   (native-text (subseq (or (property-string props "Title") "?") 0 1)
+                                (+ x 11) 48 :bold t :color +native-accent+))))
+    (let ((x (+ start items-width)))
+      (when volume
+        (render-native-indicator tray x :volume volume (tray-volume-percent volume)
+                                 (native-volume-icon volume) "Vol" (tray-volume-muted-p volume))
+        (incf x +native-indicator-width+))
+      (when battery
+        (let ((icon (tray-battery-icon battery)))
+          (render-native-indicator tray x :battery battery (tray-battery-percent battery)
+                                   (if (and icon (native-find-icon icon nil)) icon "battery-symbolic")
+                                   "Bat"))))))
 
 (defun native-menu-label (label)
   (with-output-to-string (text)
@@ -518,7 +591,7 @@
   (let ((hit (native-hit-at tray (native-tray-x tray) (native-tray-y tray))))
     (case (first hit)
       ((:item :menu) (sixth hit))
-      (:back :back))))
+      ((:back :volume :battery) (first hit)))))
 
 (defun native-pointer-motion (tray x y)
   (setf (native-tray-x tray) x (native-tray-y tray) y)
@@ -527,19 +600,44 @@
       (setf (native-tray-hover tray) target)
       (queue-native-paint tray))))
 
-(defun render-native-tooltip (tray width)
-  (let* ((item (and (not (native-tray-menu-stack tray)) (native-tray-hover tray)))
-         (properties (and (tray-item-p item) (tray-item-properties item))))
+(defun native-item-tooltip (item)
+  (let ((properties (and (tray-item-p item) (tray-item-properties item))))
     (when (and properties (tray-item-registered-p item))
       (with-variant (tip (g-variant-lookup-value properties "ToolTip" (null-pointer)))
-        (let* ((label (or (and (variant-type-p tip "(sa(iiay)ss)")
-                               (let ((title (child-string tip 2)))
-                                 (when (plusp (length title)) title)))
-                          (property-string properties "Title")))
-               (x (max 10 (min (- width 238) (- (native-tray-x tray) 80)))))
-          (when label
-            (native-rect x 67 228 29 #x29384b)
-            (native-text label (+ x 10) 86 :size 13 :width 208)))))))
+        (or (and (variant-type-p tip "(sa(iiay)ss)")
+                 (let ((title (child-string tip 2)))
+                   (when (plusp (length title)) title)))
+            (property-string properties "Title"))))))
+
+(defun native-battery-duration (seconds)
+  (when (and seconds (plusp seconds))
+    (multiple-value-bind (hours minutes) (floor (floor seconds 60) 60)
+      (if (plusp hours) (format nil "~Dh~2,'0Dm" hours minutes) (format nil "~Dm" minutes)))))
+
+(defun native-battery-tooltip (battery)
+  (let ((percent (tray-battery-percent battery)))
+    (case (tray-battery-state battery)
+      (1 (format nil "Battery: ~D% (charging~@[, ~A until full~])"
+                 percent (native-battery-duration (tray-battery-time-to-full battery))))
+      (2 (format nil "Battery: ~D%~@[ (~A remaining)~]"
+                 percent (native-battery-duration (tray-battery-time-to-empty battery))))
+      (4 (format nil "Battery: ~D% (full)" percent))
+      (otherwise (format nil "Battery: ~D%" percent)))))
+
+(defun render-native-tooltip (tray width)
+  (unless (native-tray-menu-stack tray)
+    (let* ((hover (native-tray-hover tray))
+           (reading (sixth (native-hit-at tray (native-tray-x tray) (native-tray-y tray))))
+           (label (case hover
+                    (:battery (native-battery-tooltip reading))
+                    (:volume (format nil "Volume: ~D%~:[~; (muted)~]"
+                                     (tray-volume-percent reading) (tray-volume-muted-p reading)))
+                    (otherwise (native-item-tooltip hover)))))
+      (when label
+        (let* ((tooltip-width (min (- width 20) (if (eq hover :battery) 300 228)))
+               (x (max 10 (min (- width tooltip-width 10) (- (native-tray-x tray) 80)))))
+          (native-rect x 67 tooltip-width 29 #x29384b)
+          (native-text label (+ x 10) 86 :size 13 :width (- tooltip-width 20)))))))
 
 (defun native-click (tray button x y)
   (let* ((hit (native-hit-at tray x y)) (type (first hit)) (argument (sixth hit)))
@@ -561,6 +659,9 @@
        (close-native-menu tray)
        (case type
          (:sort (setf (native-tray-sort tray) argument (native-tray-scroll tray) 0))
+         (:volume
+          (when (= button 272)
+            (request-tray-volume *native-indicators* :mute)))
          (:month
           (let ((month (+ (native-tray-month tray) argument)))
             (cond ((zerop month)
@@ -572,10 +673,12 @@
                   (t (setf (native-tray-month tray) month))))))))
     (queue-native-paint tray)))
 
-(defun native-scroll-processes (tray amount)
+(defun native-scroll (tray amount)
   (unless (zerop amount)
     (let ((step (* 3 (round amount))))
       (case (first (native-hit-at tray (native-tray-x tray) (native-tray-y tray)))
+        (:volume
+         (request-tray-volume *native-indicators* (if (minusp amount) :louder :quieter)))
         (:table
          (setf (native-tray-scroll tray) (max 0 (+ (native-tray-scroll tray) step)))
          (queue-native-paint tray))

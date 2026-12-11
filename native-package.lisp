@@ -18,6 +18,7 @@
   rows table-key world-zones world-settings month year (menu-scroll 0) menu-stack menu-item menu-path hover (hit-areas nil))
 
 (defvar *native-tray* nil)
+(defvar *native-indicators* nil)
 (defvar *native-thread* nil)
 (defvar *native-lock* (sb-thread:make-mutex :name "nucleotide-tray native"))
 
