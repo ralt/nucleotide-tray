@@ -44,10 +44,10 @@ file, then add this to the init file.
 Disable your previous system tray in session startup. With Nucleotide Tray
 running, click the dashboard directly on the desktop to use it.
 
-> **Tip for single-monitor setups.** With Nucleotide’s default bindings, press
-> `Super+2` or another unused workspace shortcut (`Super+1` through `Super+9`)
-> to uncover the tray. Press your original workspace’s shortcut to return to
-> your windows.
+> **Tip for single-monitor setups.** Switch to an empty workspace to uncover
+> the tray. With Nucleotide’s default bindings, press `Super+2` if workspace 2
+> is empty, or pick another with `Super+1` through `Super+9`. Press your
+> original workspace’s shortcut to return to your windows.
 
 ## Make it yours
 
