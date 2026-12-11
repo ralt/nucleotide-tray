@@ -1,69 +1,58 @@
 <h1 align="center">Nucleotide Tray</h1>
-<p align="center"><strong>A system tray for your Lisp desktop.</strong></p>
-<p align="center">Your applet icons, menus, and system status in one Nucleotide window.</p>
-<p align="center"><a href="#get-started">Get started</a> · <a href="#hack-on-it-live">Hack on it live</a></p>
+<p align="center"><strong>A system tray that lives on your desktop.</strong></p>
+<p align="center">Tray icons, live processes, and world clocks on a monitor of your choice.</p>
+<p align="center"><a href="#get-started">Get started</a> · <a href="#make-it-yours">Make it yours</a></p>
 
-Open the dashboard for your tray icons, app menus, and a quick look at how
-your machine is doing. Close it when you’re done. Your applets keep their
-connection, and the dashboard stops sampling until you open it again.
+Give a monitor a useful background. Open your app menus, check system activity,
+or search running processes with a click. Ordinary windows can cover the
+dashboard, and it’s there whenever you uncover it.
 
-## Why Nucleotide Tray?
-
-- **A tray you can summon.** River handles the dashboard like any other
-  window. Tile it, float it, or open it with a keybinding.
-- **Your usual tray apps.** Reach Wi-Fi, Bluetooth, and software updates from
-  their tray icons. Right-click an icon to open its app menu.
-- **Part of your Lisp session.** The tray runs inside [Nucleotide][nucleotide].
-  Connect with Slynk to inspect it, experiment, or profile the running code.
-
-See CPU, memory, network traffic, and disk activity at a glance. Filter the
-live process table or sort it by CPU, memory, PID, or command. The sidebar
-keeps the calendar and world clocks in view.
-
-![The dark Nucleotide dashboard with tray icons, system readings, and a process table](docs/dashboard.png)
+![A dark Wayland desktop with a system tray, live readings, a process table, and world clocks](docs/dashboard.png)
 
 *Dashboard shown with example data.*
 
+- **Your usual tray apps.** Reach Wi-Fi, Bluetooth, and software updates from
+  their tray icons. Right-click for app menus.
+- **See what your system is doing.** CPU, memory, network traffic, and disk
+  activity sit above a searchable, sortable process table.
+- **Part of your Lisp desktop.** The dashboard runs inside [Nucleotide] and
+  draws directly on a Wayland background layer.
+
 ## Get started
 
-You’ll need Nucleotide on Linux, GTK 4 and its introspection typelibs, and
-[cl-gtk4] plus `cl-gdk4` available to ASDF.
+You’ll need Nucleotide on Linux with River’s layer-shell support, Cairo, GLib,
+GdkPixbuf, and xkbcommon. Make the `wayflan-client`, `cl-cairo2`, and
+`cl-glib` systems available to ASDF.
 
 Place or link a checkout as `nucleotide-tray/` alongside your Nucleotide init
 file, then add this to the init file.
 
 ```common-lisp
 (load (merge-pathnames "nucleotide-tray/nucleotide.lisp" *load-truename*))
-(bind "Super+Space D" open-nucleotide-tray :description "system dashboard")
 (nucleotide-tray:start-tray)
 ```
 
-Disable your previous tray host in session startup. On a config reload, Nucleotide
-Tray takes over when the existing host exits. Press **Super+Space**, then **D**
-to open the dashboard.
+Disable your previous system tray in session startup. With Nucleotide Tray
+running, click the dashboard directly on the desktop to use it.
 
-## Choose your world clocks
+## Make it yours
 
-Set `nucleotide-tray:*world-clocks*` after loading the module. Each entry has
-a label and an IANA time-zone name.
+Set these variables after loading the module. The output can be a Wayland
+output name or monitor model. `nil` uses the first available output. Each
+world clock has a label and an IANA time-zone name.
 
 ```common-lisp
-(setf nucleotide-tray:*world-clocks*
-      '(("Paris" "Europe/Paris")
-        ("Tokyo" "Asia/Tokyo")))
+(setf nucleotide-tray:*background-output* "eDP-1"
+      nucleotide-tray:*world-clocks* '(("Paris" "Europe/Paris")
+                                      ("Tokyo" "Asia/Tokyo")))
 ```
 
-Set it to `nil` to hide the world clocks.
-
-## Hack on it live
-
-From Nucleotide’s Slynk REPL, evaluate `(nucleotide-tray:open-dashboard)`.
-The tray runs on the Lisp thread named `nucleotide-tray GTK`, which you can
-select when sampling with `sb-sprof`.
+Set `nucleotide-tray:*world-clocks*` to `nil` to hide the list. You can
+change both settings from Nucleotide’s Sly REPL. To profile the renderer,
+select the `nucleotide-tray Wayland` Lisp thread with `sb-sprof`.
 
 ## License
 
 [GNU GPL v3 or later](LICENSE).
 
-[nucleotide]: https://github.com/fmarl/nucleotide
-[cl-gtk4]: https://github.com/bohonghuang/cl-gtk4
+[Nucleotide]: https://github.com/fmarl/nucleotide

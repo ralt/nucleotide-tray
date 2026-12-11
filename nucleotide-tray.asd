@@ -1,13 +1,17 @@
 (asdf:defsystem "nucleotide-tray"
-  :description "An in-process Common Lisp dashboard and StatusNotifier host for Nucleotide"
+  :description "An in-process Common Lisp Wayland dashboard and system tray for Nucleotide"
   :license "GPL-3.0-or-later"
-  :depends-on ("cl-gtk4" "cl-gdk4" "sb-posix")
+  :depends-on ("sb-posix" "wayflan-client" "cl-cairo2" "cl-glib")
+  :defsystem-depends-on ("wayflan-client")
   :serial t
   :components ((:file "dashboard")
                (:file "processes")
-               (:file "gtk")
-               (:file "activity-view")
-               (:static-file "dashboard.css")
                (:file "dbus")
                (:file "tray")
-               (:file "tray-widgets")))
+               (:file "tray-actions")
+               (:file "native-package")
+               (:module "protocol"
+                :components ((:wayflan-client-impl "wlr-layer-shell-unstable-v1"
+                              :in-package "nucleotide-tray.layer-shell")))
+               (:file "native-surface")
+               (:file "native-render")))

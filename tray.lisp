@@ -35,7 +35,11 @@
   (g-dbus-connection-emit-signal *session-bus* nil *watcher-path* interface signal
                                  parameters (null-pointer)))
 
-(declaim (ftype function add-item-widget forget-item-widget refresh-item))
+(defvar *tray-view* nil)
+(declaim (ftype function refresh-item))
+
+(defun tray-view-changed (event item)
+  (when *tray-view* (funcall *tray-view* event item)))
 
 (defun registered-items-variant ()
   (string-array-variant
@@ -65,14 +69,14 @@
         (emit-items-changed)
         (emit-watcher "StatusNotifierItemRegistered"
                       (variant-tuple (g-variant-new-string address)))
-        (add-item-widget item)
+        (tray-view-changed :add item)
         (refresh-item item)))))
 
 (defun remove-tray-item (key)
   (let ((item (gethash key *tray-items*)))
     (when item
       (remhash key *tray-items*)
-      (forget-item-widget item t)
+      (tray-view-changed :remove item)
       (with-variant (properties (or (tray-item-properties item) (null-pointer)))
         (setf (tray-item-properties item) nil))
       (when *watcher-owned-p*

@@ -1,5 +1,7 @@
 (in-package #:nucleotide-tray)
 
+(defun null-pointer () (sb-sys:int-sap 0))
+
 (defconstant +session-bus+ 2)
 (defconstant +dbus-timeout-ms+ 1500)
 

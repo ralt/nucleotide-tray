@@ -9,9 +9,3 @@
                    asdf:*central-registry*)))
     (asdf:load-asd (merge-pathnames "nucleotide-tray.asd" directory))
     (asdf:load-system "nucleotide-tray")))
-
-;; Nucleotide rebuilds its command and binding registries on each config load.
-(define-command open-nucleotide-tray (wm)
-  "Show the Nucleotide system dashboard."
-  (declare (ignore wm))
-  (nucleotide-tray:open-dashboard))
