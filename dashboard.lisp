@@ -21,19 +21,6 @@
             when (and total (plusp total) available (<= 0 available total))
               return (values (- total available) total)))))
 
-(defun read-load (&optional (path #P"/proc/loadavg"))
-  (with-open-file (stream path :if-does-not-exist nil)
-    (when stream
-      (let ((line (read-line stream nil)))
-        (when line
-          (subseq line 0 (position #\Space line)))))))
-
-(defun memory-text ()
-  (multiple-value-bind (used total) (read-memory)
-    (if total
-        (format nil "~,1F / ~,1F GiB" (/ used 1048576d0) (/ total 1048576d0))
-        "Unavailable")))
-
 (defun time-text ()
   (multiple-value-bind (second minute hour day month year) (get-decoded-time)
     (values (format nil "~2,'0D:~2,'0D:~2,'0D" hour minute second)

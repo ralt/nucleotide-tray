@@ -9,15 +9,24 @@
 (defstruct dashboard
   window tray-row clock date memory load clock-source metrics-source)
 (defvar *dashboard* nil)
+(defparameter *dashboard-definition* (gensym "DASHBOARD"))
+(defvar *open-dashboard-definition* nil)
 
 (defun null-pointer ()
   (sb-sys:int-sap 0))
 
 (declaim (ftype function start-status-notifier stop-status-notifier
-                populate-tray clear-tray-widgets report-tray-error))
+                populate-tray clear-tray-widgets report-tray-error
+                make-activity-panel request-activity-sample))
+
+(defvar *activity-view* nil)
+(defvar *dashboard-css* nil)
 
 (defun vertical-box (spacing)
   (gtk:make-box :orientation gtk:+orientation-vertical+ :spacing spacing))
+
+(defun horizontal-box (spacing)
+  (gtk:make-box :orientation gtk:+orientation-horizontal+ :spacing spacing))
 
 (defun label (box text &optional class)
   (let ((label (gtk:make-label :str text)))
@@ -27,68 +36,131 @@
     (gtk:box-append box label)
     label))
 
-(defun metric-label (box heading)
-  (let ((section (vertical-box 4)))
-    (label section heading "dim-label")
-    (gtk:box-append box section)
-    (label section "" "title-3")))
+(defun apply-dashboard-style (window)
+  (let ((display (gtk:widget-display window)))
+    (unless *dashboard-css*
+      (setf *dashboard-css* (gtk:make-css-provider)
+            (gir:property (gtk:settings-get-for-display display) "gtk-application-prefer-dark-theme") t)
+      (gtk:style-context-add-provider-for-display
+       display *dashboard-css* gtk:+style-provider-priority-application+))
+    (gtk:css-provider-load-from-path *dashboard-css*
+                                     (namestring (asdf:system-relative-pathname
+                                                  "nucleotide-tray" "dashboard.css")))
+    (gtk:widget-add-css-class window "nucleotide-dashboard")))
 
-(defun refresh-clock (dashboard)
+(defun connect-dashboard-signal (widget signal handler)
+  (gtk:connect widget signal
+               (lambda (&rest arguments)
+                 (handler-case (apply handler arguments)
+                   (error (condition) (report-tray-error condition) nil)))))
+
+(defun world-clock (panel title identifier)
+  (let* ((zone (glib:make-identifier-time-zone :identifier identifier))
+         (row (horizontal-box 8))
+         (caption (label row title "quiet"))
+         (value (label row "—" "world-time")))
+    (setf (gtk:widget-hexpand-p caption) t)
+    (gtk:box-append panel row)
+    (when zone
+      (lambda ()
+        (let ((now (glib:make-now-date-time :tz zone)))
+          (setf (gtk:label-text value) (glib:date-time-format now "%H:%M:%S")))))))
+
+(defun make-time-panel ()
+  (let* ((panel (vertical-box 10))
+         (heading (label panel "Local time" "metric-title"))
+         (clock (label panel "" "local-time"))
+         (date (label panel "" "quiet"))
+         (calendar (gtk:make-calendar)))
+    (declare (ignore heading))
+    (gtk:widget-add-css-class panel "card")
+    (setf (gtk:widget-valign panel) gtk:+align-start+
+          (gtk:widget-hexpand-p panel) nil
+          (gtk:calendar-show-week-numbers-p calendar) t
+          (gtk:widget-size-request panel) '(286 -1))
+    (gtk:box-append panel calendar)
+    (label panel "World clocks" "section-title")
+    (values panel clock date
+            (remove nil
+                    (loop for (city identifier) in '(("UTC" "UTC")
+                                                     ("New York" "America/New_York")
+                                                     ("Los Angeles" "America/Los_Angeles")
+                                                     ("Kolkata" "Asia/Kolkata")
+                                                     ("Sydney" "Australia/Sydney"))
+                          collect (world-clock panel city identifier))))))
+
+(defun refresh-clock (dashboard clocks)
   (multiple-value-bind (clock date) (time-text)
-    (setf (gtk:label-text (dashboard-clock dashboard)) clock
-          (gtk:label-text (dashboard-date dashboard)) date))
-  t)
-
-(defun refresh-metrics (dashboard)
-  (setf (gtk:label-text (dashboard-memory dashboard))
-        (handler-case (memory-text) (file-error () "Unavailable"))
-        (gtk:label-text (dashboard-load dashboard))
-        (or (handler-case (read-load) (file-error () nil)) "Unavailable"))
+    (unless (string= (gtk:label-text (dashboard-clock dashboard)) clock)
+      (setf (gtk:label-text (dashboard-clock dashboard)) clock))
+    (unless (string= (gtk:label-text (dashboard-date dashboard)) date)
+      (setf (gtk:label-text (dashboard-date dashboard)) date)))
+  (dolist (update clocks) (funcall update))
   t)
 
 (defun close-dashboard (dashboard)
   (clear-tray-widgets)
   (glib:source-remove (dashboard-clock-source dashboard))
   (glib:source-remove (dashboard-metrics-source dashboard))
-  (setf *dashboard* nil))
+  (setf *activity-view* nil *dashboard* nil))
 
 (defun build-dashboard ()
   (let* ((window (gtk:make-application-window :application *application*))
          (content (vertical-box 18))
-         (time (vertical-box 4))
-         (tray-row (gtk:make-box :orientation gtk:+orientation-horizontal+ :spacing 8)))
+         (header (horizontal-box 16))
+         (title (vertical-box 6))
+         (body (horizontal-box 16))
+         (tray-row (horizontal-box 6)))
     (setf (gtk:window-title window) "Nucleotide Tray"
-          (gtk:window-default-size window) '(440 320)
-          (gtk:widget-margin-all content) 24
+          (gtk:window-decorated-p window) nil
+          (gtk:window-default-size window) '(1320 860)
+          (gtk:widget-margin-all content) 22
+          (gtk:widget-hexpand-p title) t
+          (gtk:widget-vexpand-p body) t
+          (gtk:widget-valign tray-row) gtk:+align-center+
           (gtk:window-child window) content)
-    (label content "System status" "title-2")
-    (gtk:box-append content tray-row)
-    (gtk:box-append content time)
-    (let ((dashboard (make-dashboard
-                      :window window :tray-row tray-row
-                      :clock (label time "" "title-1")
-                      :date (label time "" "dim-label")
-                      :memory (metric-label content "Memory used")
-                      :load (metric-label content "Load average · 1 minute"))))
-      (setq *dashboard* dashboard)
-      (populate-tray)
-      (refresh-clock dashboard)
-      (refresh-metrics dashboard)
-      (setf (dashboard-clock-source dashboard)
-            (glib:timeout-add-seconds 1 (lambda () (refresh-clock dashboard)))
-            (dashboard-metrics-source dashboard)
-            (glib:timeout-add-seconds 10 (lambda () (refresh-metrics dashboard))))
-      (gtk:connect window "close-request"
-                   (lambda (window)
-                     (declare (ignore window))
-                     (close-dashboard dashboard)
-                     nil))
-      dashboard)))
+    (apply-dashboard-style window)
+    (gtk:widget-add-css-class tray-row "tray-row")
+    (label title "System activity" "dashboard-title")
+    (label title (format nil "Updates every ~D seconds" +sample-seconds+) "quiet")
+    (gtk:box-append header title)
+    (gtk:box-append header tray-row)
+    (gtk:box-append content header)
+    (gtk:box-append content body)
+    (multiple-value-bind (panel activity) (make-activity-panel)
+      (gtk:box-append body panel)
+      (setf *activity-view* activity)
+      (multiple-value-bind (sidebar clock date clocks) (make-time-panel)
+        (gtk:box-append body sidebar)
+        (let ((dashboard (make-dashboard :window window :tray-row tray-row :clock clock :date date)))
+          (setf *dashboard* dashboard *open-dashboard-definition* *dashboard-definition*)
+          (populate-tray)
+          (refresh-clock dashboard clocks)
+          (request-activity-sample activity)
+          (setf (dashboard-clock-source dashboard)
+                (glib:timeout-add-seconds 1 (lambda () (refresh-clock dashboard clocks)))
+                (dashboard-metrics-source dashboard)
+                (glib:timeout-add-seconds +sample-seconds+
+                                          (lambda () (request-activity-sample activity))))
+          (gtk:connect window "close-request"
+                       (lambda (window)
+                         (declare (ignore window))
+                         (close-dashboard dashboard)
+                         nil))
+          dashboard)))))
 
 (defun present-dashboard ()
   (handler-case
-      (gtk:window-present (dashboard-window (or *dashboard* (build-dashboard))))
+      (progn
+        (when (and *dashboard* (not (eq *dashboard-definition* *open-dashboard-definition*)))
+          (gtk:window-close (dashboard-window *dashboard*)))
+        (gtk:window-present (dashboard-window (or *dashboard* (build-dashboard)))))
     (error (condition) (report-tray-error condition)))
+  nil)
+
+(defun refresh-open-dashboard ()
+  (when (and *dashboard* (not (eq *dashboard-definition* *open-dashboard-definition*)))
+    (present-dashboard))
   nil)
 
 (defun application-activated (app)
@@ -122,8 +194,8 @@
        (setf *ready-p* nil
              *show-on-start-p* show
              *thread* (sb-thread:make-thread #'run-gtk :name "nucleotide-tray GTK")))
-      ((and show *ready-p*)
-       (glib:idle-add #'present-dashboard))
+      (*ready-p*
+       (glib:idle-add (if show #'present-dashboard #'refresh-open-dashboard)))
       (show
        (setf *show-on-start-p* t)))))
 

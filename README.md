@@ -16,8 +16,13 @@ connection, and the dashboard stops sampling until you open it again.
 - **Part of your Lisp session.** The tray runs inside [Nucleotide][nucleotide].
   Connect with Slynk to inspect it, experiment, or profile the running code.
 
-The current dashboard shows the local clock, memory use, and one-minute load
-average.
+See CPU, memory, network traffic, and disk activity at a glance. Filter the
+live process table or sort it by CPU, memory, PID, or command. The sidebar
+keeps the calendar and world clocks in view.
+
+![The dark Nucleotide dashboard with tray icons, system readings, and a process table](docs/dashboard.png)
+
+*Dashboard shown with example data.*
 
 ## Get started
 
