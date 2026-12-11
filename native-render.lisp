@@ -254,8 +254,10 @@
             for cy = (+ y 60 (* (floor cell-index 7) 25))
             for today = (and (= show-month month) (= show-year year) (= n day))
             do (when today
-                 (native-rect (- cx highlight-radius) (- cy highlight-radius)
-                              (* 2 highlight-radius) (* 2 highlight-radius) #x315d5b))
+                 (native-color #x315d5b)
+                 (draw:new-sub-path)
+                 (draw:arc cx cy highlight-radius 0 (* 2 pi))
+                 (draw:fill-path))
                (native-calendar-label (princ-to-string n) cx cy day-size :bold today)))))
 
 (defun native-time-panel (tray x y width height)
