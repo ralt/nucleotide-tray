@@ -202,11 +202,18 @@
     output))
 
 (defun bind-native-pointer (tray seat)
-  (let ((pointer (wl:wl-seat.get-pointer seat)))
+  (let ((pointer (wl:wl-seat.get-pointer seat))
+        (cursor-device nil))
     (setf (native-tray-pointer tray) pointer)
     (push (wl:evlambda
             (:enter (serial surface x y)
-             (declare (ignore serial surface))
+             (declare (ignore surface))
+             (when (native-tray-cursor-manager tray)
+               (unless cursor-device
+                 (setf cursor-device
+                       (cursor::wp-cursor-shape-manager-v1.get-pointer
+                        (native-tray-cursor-manager tray) pointer)))
+               (cursor::wp-cursor-shape-device-v1.set-shape cursor-device serial :default))
              (native-pointer-motion tray x y))
             (:leave (serial surface)
              (declare (ignore serial surface))
@@ -250,6 +257,9 @@
                ((string= interface "wl_output")
                 (setf (gethash id outputs) (bind-native-output tray registry id version)))
                ((string= interface "wl_seat") (bind-native-seat tray registry id version))
+               ((string= interface "wp_cursor_shape_manager_v1")
+                (setf (native-tray-cursor-manager tray)
+                      (wl:wl-registry.bind registry id 'cursor::wp-cursor-shape-manager-v1 1)))
                ((string= interface "zwlr_layer_shell_v1")
                 (setf (native-tray-shell tray)
                       (wl:wl-registry.bind registry id 'layer::zwlr-layer-shell-v1 (min version 4))))))

@@ -13,6 +13,8 @@
                (:file "native-package")
                (:module "protocol"
                 :components ((:wayflan-client-impl "wlr-layer-shell-unstable-v1"
-                              :in-package "nucleotide-tray.layer-shell")))
+                              :in-package "nucleotide-tray.layer-shell")
+                             (:wayflan-client-impl "cursor-shape-v1"
+                              :in-package "nucleotide-tray.cursor-shape")))
                (:file "native-surface")
                (:file "native-render")))
