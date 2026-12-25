@@ -39,7 +39,11 @@
 
 (defun destroy-native-buffers (tray)
   (dolist (buffer (native-tray-buffers tray))
-    (unwind-protect (wl:wl-buffer.destroy (native-buffer-proxy buffer))
+    ;; A release may already be queued. Wayflan cannot dispatch it to a
+    ;; destroyed proxy. Retire busy proxies in their release hook instead.
+    (unwind-protect
+         (unless (native-buffer-busy-p buffer)
+           (wl:wl-buffer.destroy (native-buffer-proxy buffer)))
       (sb-posix:munmap (native-buffer-data buffer) (native-buffer-bytes buffer))))
   (setf (native-tray-buffers tray) nil))
 
@@ -67,8 +71,11 @@
                                               :width width :height height)))
              (push (wl:evelambda
                      (:release ()
-                       (setf (native-buffer-busy-p buffer) nil)
-                       (when (native-tray-dirty-p tray) (queue-native-paint tray))))
+                       (if (member buffer (native-tray-buffers tray))
+                           (progn
+                             (setf (native-buffer-busy-p buffer) nil)
+                             (when (native-tray-dirty-p tray) (queue-native-paint tray)))
+                           (wl:wl-buffer.destroy proxy))))
                    (wl:wl-proxy-hooks proxy))
              (push buffer (native-tray-buffers tray))
              buffer))
